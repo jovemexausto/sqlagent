@@ -40,20 +40,17 @@ async def main():
             labels.extend(labels_prediction.labels)
       
 
-        # 4. Inferencia e custo de sentimento
+        # 4. Inferencia de sentimento
         with get_openai_callback() as tracker:
             # 5. Analise sentimento apenas se necessário
             if task.should_generate_score:
+                sentiment_prediction = model.predict_sentiment(task)
                 usages.append(Usage().update(tracker).for_task(task))
-                # sentiment_prediction, usage = model.predict_sentiment(task)
-                # usages.append(usage)
-                ...
+                sentiment = Sentiment(**sentiment_prediction.model_dump())
 
 
         total_cost = calculate_total_cost(usages)
-        result = Result(task, labels, sentiment, embedding, total_cost)
-
-        return result
+        return Result(task, labels, sentiment, embedding, total_cost) # type: ignore
     
     task_classifier   = TaskClassifier(
         task_provider     = task_provider,

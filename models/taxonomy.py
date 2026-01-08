@@ -24,5 +24,5 @@ class Taxonomy:
 
     @cached_property
     def for_llm(self) -> str:
-        """Coverte a taxonomia em uma string codificada para LLM."""
+        """Coverte a taxonomia em uma string codificada para LLM como TOON."""
         return encode(dict(sorted(self.data.items())))

@@ -123,34 +123,39 @@ def calculate_task_complexity(taxonomy_size: int, comment_length: int) -> float:
 
 
 # single client instance per api-key
-_clients = {}
+_clients: dict[str, ChatOpenAI] = {}
 
-def get_openai_client(task: Task, taxonomy: Taxonomy):
-        global _clients
-        
-        if task.openai_api_key in _clients:
-            return _clients[task.openai_api_key]
+def get_openai_client(task: Task, taxonomy: Optional[Taxonomy] = None, model: Optional[str] = None) -> ChatOpenAI:
+    global _clients
+    
+    if task.openai_api_key in _clients:
+        return _clients[task.openai_api_key]
+    else:
+        if taxonomy:
+            model_name = get_model_for_task(task, taxonomy.size)
         else:
-            model_name      = get_model_for_task(task, taxonomy.size)
-            model_reasoning = get_model_reasoning_effort(model_name)
-            model_kwargs    = get_model_kwargs(model_name)
+            assert model is not None
+            model_name = model
 
-            model_explicit_kwargs = {}
-            
-            if  model_reasoning:
-                model_explicit_kwargs["reasoning_effort"] = model_reasoning
+        model_reasoning = get_model_reasoning_effort(model_name)
+        model_kwargs    = get_model_kwargs(model_name)
 
-            model = ChatOpenAI(
-                model=model_name,
-                temperature=1,
-                api_key=lambda: task.openai_api_key,
-                **model_explicit_kwargs,
-                model_kwargs={
-                    **model_kwargs,
-                    "prompt_cache_key": taxonomy.hash,
-                },
-            ) # type: ignore
+        model_explicit_kwargs = {}
+        
+        if  model_reasoning:
+            model_explicit_kwargs["reasoning_effort"] = model_reasoning
 
-            _clients[task.openai_api_key] = model
+        client = ChatOpenAI(
+            model=model_name,
+            temperature=1,
+            api_key=lambda: task.openai_api_key,
+            **model_explicit_kwargs,
+            model_kwargs={
+                **model_kwargs,
+                "prompt_cache_key": taxonomy.hash if taxonomy else None
+            },
+        )
 
-            return model
+        _clients[task.openai_api_key] = client
+
+        return client

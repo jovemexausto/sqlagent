@@ -9,6 +9,12 @@ def formated_classification_prompt(taxonomy_str: str) -> SystemMessage:
         text = f.read().strip().replace("{TAXONOMY_PLACEHOLDER}", taxonomy_str)
         return SystemMessage(content=text)
     
+@cache
+def formated_sentiment_prompt() -> SystemMessage:
+    with open('prompts/sentiment.md') as f:
+        text = f.read().strip()
+        return SystemMessage(content=text)
+    
 
 def formated_task_context(task: Task) -> SystemMessage:
     context_parts = []

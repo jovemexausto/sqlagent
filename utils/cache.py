@@ -404,49 +404,71 @@ class LRUCache:
     
     def _serialize_key(self, key: Tuple) -> str:
         """Serializa chave tupla para string."""
-        return hashlib.md5(str(key).encode()).hexdigest()
+        return hashlib.sha256(str(key).encode()).hexdigest()
 
 
 class CacheKeyBuilder:
     """Construtor de chaves para cache com suporte a paths aninhados."""
     
-    def __init__(self, func: Callable, key_args: Optional[List[str]], typed: bool):
+    def __init__(
+        self,
+        func: Callable,
+        key_args: Optional[List[str]],
+        typed: bool,
+        use_class_name: bool = True
+    ):
         self.func = func
         self.key_args = key_args
         self.typed = typed
+        self.use_class_name = use_class_name
         self._param_names = func.__code__.co_varnames[:func.__code__.co_argcount]
         self._path_resolver = KeyPathResolver()
 
-    def build(self, self_id: int, args: Tuple, kwargs: dict) -> Tuple:
+    def build(self, self_obj: Any, args: Tuple, kwargs: dict) -> Tuple:
         """Constrói chave de cache baseada nos argumentos."""
         try:
             if self.key_args is None:
-                key = self._build_full_key(self_id, args, kwargs)
+                key = self._build_full_key(self_obj, args, kwargs)
             else:
-                key = self._build_selective_key(self_id, args, kwargs)
+                key = self._build_selective_key(self_obj, args, kwargs)
             
             if self.typed:
                 key = self._add_type_info(key, args, kwargs)
             
-            # hash(key)
+            hash(key)
             return key
             
         except TypeError as e:
             raise TypeError(
                 f"Cache key contains unhashable type: {e}"
             ) from e
+    
+    def _get_stable_self_key(self, self_obj: Any) -> str:
+        """
+        Gera uma chave estável para self que persiste entre execuções.
+        
+        Para persistência, usa o nome qualificado da classe ao invés de id(self).
+        """
+        if self.use_class_name:
+            # Usa nome da classe como identificador estável
+            return f"{self_obj.__class__.__module__}.{self_obj.__class__.__name__}"
+        else:
+            # Usa id() para cache apenas em memória (não persiste)
+            return str(id(self_obj))
 
-    def _build_full_key(self, self_id: int, args: Tuple, kwargs: dict) -> Tuple:
+    def _build_full_key(self, self_obj: Any, args: Tuple, kwargs: dict) -> Tuple:
         """Constrói chave usando todos os argumentos."""
+        self_key = self._get_stable_self_key(self_obj)
         kwargs_tuple = tuple(sorted(kwargs.items())) if kwargs else ()
-        return (self_id,) + args + kwargs_tuple
+        return (self_key,) + args + kwargs_tuple
 
-    def _build_selective_key(self, self_id: int, args: Tuple, kwargs: dict) -> Tuple:
+    def _build_selective_key(self, self_obj: Any, args: Tuple, kwargs: dict) -> Tuple:
         """Constrói chave usando apenas argumentos especificados."""
         args_dict = dict(zip(self._param_names[1:], args))
         args_dict.update(kwargs)
         
-        key_parts = [self_id]
+        self_key = self._get_stable_self_key(self_obj)
+        key_parts = [self_key]
         assert self.key_args is not None
         
         for arg_path in self.key_args:
@@ -517,7 +539,8 @@ def remember(
     persist: bool = False,
     backend: Optional[CacheBackend] = None,
     cache_dir: str = ".cache",
-    file_ttl_days: int = 7
+    file_ttl_days: int = 7,
+    per_instance: bool = False
 ) -> Callable:
     """
     Decorador de cache LRU thread-safe com persistência opcional.
@@ -531,6 +554,8 @@ def remember(
         backend: Backend customizado (None = usa FileSystemBackend)
         cache_dir: Diretório para cache (usado se persist=True e backend=None)
         file_ttl_days: Dias até arquivos expirarem (padrão: 7)
+        per_instance: Se True, cache separado por instância (usa id()).
+                     Se False e persist=True, cache compartilhado entre instâncias e execuções
     
     Returns:
         Função decorada com cache
@@ -559,15 +584,17 @@ def remember(
         
         cache = LRUCache(maxsize, ttl=ttl_seconds, backend=cache_backend)
         stats = CacheStats()
-        key_builder = CacheKeyBuilder(func, key_args, typed)
+        
+        # use_class_name=True para persistência, False para per_instance
+        use_stable_key = persist and not per_instance
+        key_builder = CacheKeyBuilder(func, key_args, typed, use_class_name=use_stable_key)
         
         @wraps(func)
         def wrapper(self, *args, **kwargs):
             """Wrapper que implementa o cache thread-safe com persistência."""
-            self_id = id(self)
             
             try:
-                key = key_builder.build(self_id, args, kwargs)
+                key = key_builder.build(self, args, kwargs)
             except (TypeError, KeyError, AttributeError):
                 return func(self, *args, **kwargs)
             
@@ -595,7 +622,8 @@ def remember(
                 'maxsize': maxsize,
                 'currsize': cache.size(),
                 'hit_rate': stats.hit_rate(),
-                'persistent': persist
+                'persistent': persist,
+                'per_instance': per_instance
             }
             
             # Adiciona stats do backend se disponível

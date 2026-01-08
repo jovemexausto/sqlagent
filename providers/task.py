@@ -12,6 +12,9 @@ class SqlTaskProvider(TaskProvider):
         super().__init__()
         self.db = db
 
+    async def fetch_tasks_count(self) -> int:
+        return 1
+
     async def fetch_batch(self, limit: Optional[int]) -> List[Task]:
         """Obtém uma lista de tarefas não processadas."""
         return self.db.query(fetch_batch_query(limit), model=Task)

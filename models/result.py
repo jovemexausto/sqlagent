@@ -12,8 +12,9 @@ from models.task import Task
 @dataclasses.dataclass
 class Result:
     """Representa o resultado do processamento de uma tarefa."""
-    task       : Task
-    labels     : List[Label]
-    sentiment  : Sentiment
-    embedding  : List[float]
-    cost       : Cost
+    task         : Task
+    labels       : List[Label]
+    sentiment    : Sentiment
+    embedding    : List[float]
+    cost         : Cost
+    from_similar : bool = False
